@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coupled thermo-elastic bar: monolithic vs isothermal vs adiabatic</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--muted:#5b6575;--line:#dfe3ea;--mono:#1f77b4;--iso:#ff7f0e;--adi:#2ca02c;--ok:#1a7f37;--bad:#c62828}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  header{padding:22px 28px 6px;max-width:1400px;margin:auto}
+  h1{font-size:22px;margin:0 0 4px;font-weight:650}
+  header p{margin:0;color:var(--muted);max-width:980px}
+  main{max-width:1400px;margin:auto;padding:10px 28px 40px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .controls{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px 22px;align-items:start}
+  .ctl label{display:flex;justify-content:space-between;font-size:13px;color:var(--muted);margin-bottom:3px}
+  .ctl label b{color:var(--ink);font-weight:600}
+  .ctl input[type=range]{width:100%}
+  .seg{display:flex;gap:4px;flex-wrap:wrap}
+  .seg button,.btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;font:inherit;font-size:13px;cursor:pointer;color:var(--ink)}
+  .seg button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .btn.primary{background:var(--ink);color:#fff;border-color:var(--ink);min-width:80px}
+  .bar-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+  .bar-row .spacer{flex:1}
+  .theory{font-size:13px;color:var(--muted)}
+  .theory b{color:var(--ink)}
+  .schemes{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+  @media (max-width:980px){.schemes{grid-template-columns:1fr}}
+  .scheme h2{font-size:16px;margin:0;display:flex;align-items:center;gap:8px}
+  .dot{width:11px;height:11px;border-radius:50%;display:inline-block}
+  .sub{font-size:12.5px;color:var(--muted);margin:2px 0 8px;min-height:36px}
+  .badge{font-size:12px;font-weight:600;padding:2px 8px;border-radius:20px;margin-left:auto}
+  .badge.ok{background:#e6f4ea;color:var(--ok)} .badge.bad{background:#fdecea;color:var(--bad)}
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:12.5px;margin-top:6px}
+  .stats div{background:#f3f5f8;border-radius:6px;padding:4px 6px}
+  .stats span{display:block;color:var(--muted);font-size:11px}
+  canvas{width:100%;display:block}
+  .charts{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+  @media (max-width:980px){.charts{grid-template-columns:1fr}}
+  .charts h3{font-size:14px;margin:0 0 4px;font-weight:600}
+  .scl{font-weight:400;color:var(--muted);font-size:12.5px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:10px}
+  .legend i{display:inline-block;width:18px;height:3px;vertical-align:middle;margin-right:5px}
+  .notes{margin-top:14px} .notes h3{margin:0 0 6px;font-size:15px}
+  .notes ul{margin:0;padding-left:20px} .notes li{margin:3px 0}
+  .busy{position:fixed;right:18px;bottom:18px;background:var(--ink);color:#fff;padding:8px 12px;border-radius:8px;font-size:13px;display:none}
+  footer{color:var(--muted);font-size:12.5px;max-width:1400px;margin:auto;padding:0 28px 30px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Coupled thermo-elastic bar: three time-stepping schemes side by side</h1>
+  <p>A bar of length 100, fixed at both ends with the ends kept at θ = 0, starts with the velocity v₀ = sin(πx/L). The bar is drawn with its real displacement and coloured with its temperature (blue: cooled, red: heated). The same finite element model is solved with the monolithic scheme, the isothermal split and the adiabatic split. Change the parameters and press <b>Play</b>.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="controls">
+      <div class="ctl">
+        <label>Time integrator β <b id="betaV">0.5</b></label>
+        <div class="seg" id="betaSeg">
+          <button data-b="0">explicit (0)</button><button data-b="0.5" class="on">mid-point (½)</button><button data-b="1">implicit (1)</button>
+        </div>
+        <input type="range" id="beta" min="0" max="1" step="0.05" value="0.5">
+      </div>
+      <div class="ctl">
+        <label>CFL = c h / ℓₑ <b id="cflV">2</b></label>
+        <input type="range" id="cfl" min="0.25" max="10" step="0.05" value="2">
+        <label style="margin-top:4px">time step h <b id="hV">2</b></label>
+      </div>
+      <div class="ctl">
+        <label>Number of elements <b id="neV">100</b></label>
+        <div class="seg" id="neSeg"><button data-n="20">20</button><button data-n="40">40</button><button data-n="100" class="on">100</button><button data-n="200">200</button></div>
+        <label style="margin-top:6px">Matrices</label>
+        <div class="seg" id="lumpSeg"><button data-l="0" class="on">consistent</button><button data-l="1">lumped</button></div>
+      </div>
+      <div class="ctl">
+        <label>Coupling ε = α²E / C̄ <b id="epsV">1</b></label>
+        <input type="range" id="eps" min="0" max="4" step="0.05" value="1">
+        <label style="margin-top:4px">Conduction K̄ <b id="kV">1</b></label>
+        <input type="range" id="kc" min="0" max="2" step="0.05" value="1">
+      </div>
+      <div class="ctl">
+        <label>Heat stage of the adiabatic split</label>
+        <div class="seg" id="adiSeg"><button data-a="same" class="on">same β (template)</button><button data-a="be">backward Euler (paper)</button></div>
+        <label style="margin-top:6px">Presets</label>
+        <div class="seg" id="presets">
+          <button data-p="default">template default</button><button data-p="paper1">paper, CFL 1</button><button data-p="paper3">paper, CFL 3</button><button data-p="weak">weak coupling</button>
+        </div>
+      </div>
+    </div>
+    <div class="bar-row">
+      <button class="btn primary" id="play">Play</button>
+      <button class="btn" id="reset">Reset</button>
+      <span class="theory" style="margin-left:6px">speed</span>
+      <input type="range" id="speed" min="10" max="300" step="5" value="80" style="width:140px">
+      <span class="theory" id="speedV">80 time units / s</span>
+      <span class="theory" style="margin-left:16px">scale factor (all plots)</span>
+      <div class="seg" id="scaleSeg"><button data-s="0.5">×0.5</button><button data-s="1" class="on">×1</button><button data-s="2">×2</button><button data-s="5">×5</button><button data-s="10">×10</button></div>
+      <input type="range" id="scale" min="0.5" max="20" step="0.5" value="1" style="width:110px">
+      <span class="theory" id="scaleV"><b>×1</b></span>
+      <span class="spacer"></span>
+      <span class="theory" id="theory"></span>
+    </div>
+  </section>
+
+  <section class="schemes">
+    <div class="card scheme" id="card-mono">
+      <h2><span class="dot" style="background:var(--mono)"></span>Monolithic<span class="badge" id="badge-mono"></span></h2>
+      <div class="sub">Mechanics and heat solved together in one system per step.</div>
+      <canvas id="bar-mono" height="150"></canvas>
+      <div class="stats" id="stats-mono"></div>
+    </div>
+    <div class="card scheme" id="card-iso">
+      <h2><span class="dot" style="background:var(--iso)"></span>Isothermal split<span class="badge" id="badge-iso"></span></h2>
+      <div class="sub">1) mechanics with the temperature frozen at θₙ, 2) heat with the new velocity.</div>
+      <canvas id="bar-iso" height="150"></canvas>
+      <div class="stats" id="stats-iso"></div>
+    </div>
+    <div class="card scheme" id="card-adi">
+      <h2><span class="dot" style="background:var(--adi)"></span>Adiabatic split<span class="badge" id="badge-adi"></span></h2>
+      <div class="sub">1) mechanics with the entropy frozen (stiffness E(1+ε)), 2) heat conduction.</div>
+      <canvas id="bar-adi" height="150"></canvas>
+      <div class="stats" id="stats-adi"></div>
+    </div>
+  </section>
+
+  <section class="charts">
+    <div class="card"><h3>Displacement u(L/2) <span class="scl"></span></h3><canvas id="ch-u" height="230"></canvas></div>
+    <div class="card"><h3>Temperature θ(L/4) <span class="scl"></span></h3><canvas id="ch-t" height="230"></canvas></div>
+    <div class="card"><h3>Energy / initial energy (log scale) <span class="scl"></span></h3><canvas id="ch-e" height="230"></canvas></div>
+  </section>
+  <div class="legend">
+    <span><i style="background:var(--mono)"></i>monolithic</span>
+    <span><i style="background:var(--iso)"></i>isothermal split</span>
+    <span><i style="background:var(--adi)"></i>adiabatic split</span>
+    <span><i style="background:repeating-linear-gradient(90deg,#888 0 5px,transparent 5px 9px)"></i>reference: monolithic, β = ½, small step (h ≤ 0.25)</span>
+    <span><i style="background:repeating-linear-gradient(90deg,#000 0 2px,transparent 2px 5px)"></i>uncoupled bar</span>
+  </div>
+
+  <section class="card notes">
+    <h3>Things to try</h3>
+    <ul>
+      <li><b>Template default</b> (β = ½, CFL 2, consistent): the isothermal split blows up (temperature first), the adiabatic split stays on top of the monolithic solution.</li>
+      <li>Lower the CFL below <b>2/√(3ε) ≈ 1.15</b> (consistent) or <b>2/√ε = 2</b> (lumped): now the isothermal split is stable too.</li>
+      <li><b>Explicit (β = 0)</b>: all three blow up, for any time step. Forward Euler always adds energy to a vibration.</li>
+      <li><b>Implicit (β = 1)</b>: everything is stable, even the isothermal split at large CFL, but the vibration is damped much faster than the reference. Stable does not mean accurate.</li>
+      <li>Increase the <b>coupling ε</b>: the isothermal limit goes down like 1/√ε, the adiabatic split does not care. With a <b>weak coupling</b> (metals) all three schemes behave the same.</li>
+      <li>Watch the energy chart: the monolithic and adiabatic energies only go down. The isothermal split can create energy in some steps.</li>
+      <li>Late in the run the vibration is small: use the <b>scale factor</b> (×2 to ×20) to zoom in on every plot at once (bar displacement and colours, profiles and the three charts). It is kept when you change the parameters and when you reload the page.</li>
+    </ul>
+  </section>
+</main>
+<footer>Linear finite elements, generalised mid-point rule. Same equations and parameters as the course project (ρ = E = 1, C̄ = K̄ = 1, α = √ε) and as Armero &amp; Simo (1992), section 5.1. Everything is computed in your browser. Spectral radius ρ estimated by power iteration.</footer>
+<div class="busy" id="busy">computing matrices…</div>
+
+<script id="solver">
+// ---------------------------------------------------------------- dense linear algebra (row-major Float64Array)
+function luFactor(A, n) {               // in place, partial pivoting
+  const piv = new Int32Array(n);
+  for (let k = 0; k < n; k++) {
+    let p = k, mx = Math.abs(A[k*n+k]);
+    for (let i = k+1; i < n; i++) { const v = Math.abs(A[i*n+k]); if (v > mx) { mx = v; p = i; } }
+    piv[k] = p;
+    if (p !== k) for (let j = 0; j < n; j++) { const t = A[k*n+j]; A[k*n+j] = A[p*n+j]; A[p*n+j] = t; }
+    const d = A[k*n+k];
+    for (let i = k+1; i < n; i++) {
+      const f = (A[i*n+k] /= d);
+      if (f !== 0) for (let j = k+1; j < n; j++) A[i*n+j] -= f*A[k*n+j];
+    }
+  }
+  return piv;
+}
+function luSolve(LU, piv, n, B, m) {     // B is n x m, overwritten with the solution
+  for (let k = 0; k < n; k++) { const p = piv[k]; if (p !== k) for (let j = 0; j < m; j++) { const t = B[k*m+j]; B[k*m+j] = B[p*m+j]; B[p*m+j] = t; } }
+  for (let i = 1; i < n; i++) for (let k = 0; k < i; k++) { const f = LU[i*n+k]; if (f !== 0) for (let j = 0; j < m; j++) B[i*m+j] -= f*B[k*m+j]; }
+  for (let i = n-1; i >= 0; i--) {
+    for (let k = i+1; k < n; k++) { const f = LU[i*n+k]; if (f !== 0) for (let j = 0; j < m; j++) B[i*m+j] -= f*B[k*m+j]; }
+    const d = LU[i*n+i]; for (let j = 0; j < m; j++) B[i*m+j] /= d;
+  }
+  return B;
+}
+function solve(A, n, B, m) { const LU = Float64Array.from(A); const p = luFactor(LU, n); return luSolve(LU, p, n, B, m); }
+function put(Big, nc, r0, c0, A, nr, ncA, f) { for (let i = 0; i < nr; i++) for (let j = 0; j < ncA; j++) Big[(r0+i)*nc + c0+j] += f*A[i*ncA+j]; }
+
+// ---------------------------------------------------------------- finite elements
+const L = 100, RHO = 1, E = 1, CBAR = 1, V0 = 1;
+function assemble(el, ne) {
+  const N = ne-1, A = new Float64Array(N*N);
+  for (let e = 0; e < ne; e++) for (let a = 0; a < 2; a++) for (let b = 0; b < 2; b++) {
+    const i = e+a-1, j = e+b-1;
+    if (i >= 0 && j >= 0 && i < N && j < N) A[i*N+j] += el[a][b];
+  }
+  return A;
+}
+function feMatrices(ne, lump, alpha, Kbar) {
+  const le = L/ne;
+  const Ie = lump ? [[le/2,0],[0,le/2]] : [[le/3,le/6],[le/6,le/3]];
+  const sc = (m, f) => m.map(r => r.map(x => x*f));
+  return {
+    N: ne-1,
+    I: assemble(Ie, ne),
+    E: assemble([[E/le,-E/le],[-E/le,E/le]], ne),
+    M: assemble(sc(Ie, RHO), ne),
+    K: assemble([[Kbar/le,-Kbar/le],[-Kbar/le,Kbar/le]], ne),
+    C: assemble(sc(Ie, CBAR), ne),
+    B: assemble([[-alpha*E/2, alpha*E/2],[-alpha*E/2, alpha*E/2]], ne)
+  };
+}
+function transpose(A, N) { const T = new Float64Array(N*N); for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) T[j*N+i] = A[i*N+j]; return T; }
+
+// one-step matrix K_h (3N x 3N), z = (u, v, theta)
+function buildKh(kind, m, h, beta, betaTh) {
+  const N = m.N, n3 = 3*N, c1 = beta*h, c2 = (1-beta)*h;
+  const BT = transpose(m.B, N);
+  if (kind === 'mono') {
+    const Al = new Float64Array(n3*n3), Ar = new Float64Array(n3*n3);
+    put(Al,n3,0,0,m.I,N,N,1); put(Al,n3,0,N,m.I,N,N,-c1);
+    put(Al,n3,N,0,m.E,N,N,c1); put(Al,n3,N,N,m.M,N,N,1); put(Al,n3,N,2*N,BT,N,N,-c1);
+    put(Al,n3,2*N,N,m.B,N,N,c1); put(Al,n3,2*N,2*N,m.C,N,N,1); put(Al,n3,2*N,2*N,m.K,N,N,c1);
+    put(Ar,n3,0,0,m.I,N,N,1); put(Ar,n3,0,N,m.I,N,N,c2);
+    put(Ar,n3,N,0,m.E,N,N,-c2); put(Ar,n3,N,N,m.M,N,N,1); put(Ar,n3,N,2*N,BT,N,N,c2);
+    put(Ar,n3,2*N,N,m.B,N,N,-c2); put(Ar,n3,2*N,2*N,m.C,N,N,1); put(Ar,n3,2*N,2*N,m.K,N,N,-c2);
+    return solve(Al, n3, Ar, n3);
+  }
+  const eps = alpha2(m)/CBAR;                         // alpha^2 E / Cbar
+  const stiff = kind === 'adi' ? 1+eps : 1;
+  const n2 = 2*N;
+  const Al1 = new Float64Array(n2*n2), R1 = new Float64Array(n2*n3);
+  put(Al1,n2,0,0,m.I,N,N,1); put(Al1,n2,0,N,m.I,N,N,-c1); put(Al1,n2,N,0,m.E,N,N,c1*stiff); put(Al1,n2,N,N,m.M,N,N,1);
+  const coefE = kind === 'adi' ? h*(beta*(1+eps)-1) : -c2;
+  put(R1,n3,0,0,m.I,N,N,1); put(R1,n3,0,N,m.I,N,N,c2); put(R1,n3,N,0,m.E,N,N,coefE); put(R1,n3,N,N,m.M,N,N,1); put(R1,n3,N,2*N,BT,N,N,h);
+  const S1 = solve(Al1, n2, R1, n3);                 // (u,v)_{n+1} = S1 z_n
+  const b1 = betaTh*h, b2 = (1-betaTh)*h;
+  const H = new Float64Array(N*N); put(H,N,0,0,m.C,N,N,1); put(H,N,0,0,m.K,N,N,b1);
+  const R2 = new Float64Array(N*n3);
+  put(R2,n3,0,2*N,m.C,N,N,1); put(R2,n3,0,2*N,m.K,N,N,-b2);
+  // source: iso -> h B v_{n+1};  adi -> B (u_{n+1} - u_n)
+  for (let i = 0; i < N; i++) for (let k = 0; k < N; k++) {
+    const bik = m.B[i*N+k]; if (bik === 0) continue;
+    for (let j = 0; j < n3; j++) {
+      const s = kind === 'iso' ? h*S1[(N+k)*n3+j] : S1[k*n3+j] - (j === k ? 1 : 0);
+      R2[i*n3+j] -= bik*s;
+    }
+  }
+  const S2 = solve(H, N, R2, n3);
+  const Kh = new Float64Array(n3*n3); Kh.set(S1, 0); Kh.set(S2, n2*n3);
+  return Kh;
+}
+function alpha2(m) { return m._alpha*m._alpha*E; }
+
+function matvec(A, x, y, n) { for (let i = 0; i < n; i++) { let s = 0; const r = i*n; for (let j = 0; j < n; j++) s += A[r+j]*x[j]; y[i] = s; } return y; }
+function energy(m, z) {
+  const N = m.N; let e = 0;
+  const q = (A, off) => { let s = 0; for (let i = 0; i < N; i++) { const lo = Math.max(0,i-1), hi = Math.min(N-1,i+1); let r = 0; for (let j = lo; j <= hi; j++) r += A[i*N+j]*z[off+j]; s += z[off+i]*r; } return s; };
+  e = q(m.E,0) + q(m.M,N) + q(m.C,2*N);
+  return 0.5*e;
+}
+function initialState(ne) { const N = ne-1, z = new Float64Array(3*N); for (let i = 0; i < N; i++) z[N+i] = V0*Math.sin(Math.PI*(i+1)/ne); return z; }
+function spectralRadius(Kh, n, it = 500) {          // power iteration, geometric mean of the growth
+  let x = new Float64Array(n), y = new Float64Array(n), s = 0, cnt = 0;
+  let seed = 12345; for (let i = 0; i < n; i++) { seed = (seed*16807) % 2147483647; x[i] = seed/2147483647 - 0.5; }
+  for (let k = 0; k < it; k++) {
+    matvec(Kh, x, y, n); let nr = 0; for (let i = 0; i < n; i++) nr += y[i]*y[i]; nr = Math.sqrt(nr);
+    if (!isFinite(nr) || nr === 0) return NaN;
+    if (k >= it/2) { s += Math.log(nr); cnt++; }
+    for (let i = 0; i < n; i++) x[i] = y[i]/nr;
+  }
+  return Math.exp(s/cnt);
+}
+function makeModel(p) {
+  const alpha = Math.sqrt(p.eps*CBAR/E);
+  const m = feMatrices(p.ne, p.lump, alpha, p.kbar); m._alpha = alpha;
+  const h = p.cfl*(L/p.ne);
+  const bt = p.adiHeat === 'be' ? 1 : p.beta;
+  return { m, h,
+    Kh: { mono: buildKh('mono', m, h, p.beta, p.beta), iso: buildKh('iso', m, h, p.beta, p.beta), adi: buildKh('adi', m, h, p.beta, bt) } };
+}
+if (typeof module !== 'undefined') module.exports = { feMatrices, buildKh, matvec, energy, initialState, spectralRadius, makeModel };
+</script>
+
+<script>
+// ---------------------------------------------------------------- app
+const KINDS = ['mono','iso','adi'];
+const COL = { mono:'#1f77b4', iso:'#ff7f0e', adi:'#2ca02c', ref:'#888' };
+const TEND = 1000, TH_MAX = 0.5;
+const P = { beta:0.5, cfl:2, ne:100, lump:false, eps:1, kbar:1, adiHeat:'same', speed:80, scale:1 };
+try { const sv = parseFloat(localStorage.getItem('cpmBarScale')); if (sv > 0) P.scale = sv; } catch (e) {}   // keep the scale between visits
+const nice = v => Number(Number(v).toPrecision(3));
+let model = null, ref = null, sim = null, playing = false, lastT = 0, acc = 0;
+
+const $ = id => document.getElementById(id);
+function fmt(x, d = 3) { return (x === null || !isFinite(x)) ? '—' : Number(x).toFixed(d); }
+
+function setSeg(segId, attr, val) { document.querySelectorAll('#'+segId+' button').forEach(b => b.classList.toggle('on', b.dataset[attr] === String(val))); }
+function syncUI() {
+  $('beta').value = P.beta; $('betaV').textContent = P.beta;
+  setSeg('betaSeg', 'b', P.beta);
+  $('cfl').value = P.cfl; $('cflV').textContent = P.cfl;
+  $('hV').textContent = fmt(P.cfl*L/P.ne, 3).replace(/\.?0+$/,'');
+  $('neV').textContent = P.ne; setSeg('neSeg', 'n', P.ne);
+  setSeg('lumpSeg', 'l', P.lump ? 1 : 0);
+  $('eps').value = P.eps; $('epsV').textContent = P.eps; $('kc').value = P.kbar; $('kV').textContent = P.kbar;
+  setSeg('adiSeg', 'a', P.adiHeat);
+  const lim = P.eps > 0 ? (P.lump ? 2/Math.sqrt(P.eps) : 2/Math.sqrt(3*P.eps)) : Infinity;
+  let txt;
+  if (P.beta < 0.5) txt = 'β < ½: unconditionally <b>unstable</b> for every scheme.';
+  else if (P.beta === 0.5) txt = `Isothermal split limit (β = ½): CFL ≤ ${P.lump ? '2/√ε' : '2/√(3ε)'} = <b>${isFinite(lim) ? lim.toFixed(3) : '∞'}</b>. Monolithic and adiabatic: no limit.`;
+  else txt = 'β > ½: more stable, but numerical damping (less accurate).';
+  $('theory').innerHTML = txt;
+}
+
+function rebuild() {
+  $('busy').style.display = 'block';
+  setTimeout(() => {
+    const t0 = performance.now();
+    model = makeModel(P);
+    const k = Math.max(1, Math.ceil(model.h/0.25 - 1e-9));
+    const mref = model.m, href = model.h/k;
+    ref = { k, Kh: buildKh('mono', mref, href, 0.5, 0.5) };
+    const n3 = 3*model.m.N;
+    model.rho = {}; for (const s of KINDS) model.rho[s] = spectralRadius(model.Kh[s], n3);
+    $('busy').style.display = 'none';
+    reset();
+  }, 30);
+}
+
+function reset() {
+  const n3 = 3*model.m.N, z0 = initialState(P.ne);
+  const E0 = energy(model.m, z0);
+  sim = { t: 0, n: 0, E0, st: {} };
+  for (const s of [...KINDS, 'ref']) {
+    sim.st[s] = { z: Float64Array.from(z0), y: new Float64Array(n3), hist: [[0, 0, 0, 1]], blown: null, warn: null, Eprev: E0, nUp: 0 };
+  }
+  draw();
+}
+
+function probe(z, N) { const ne = N+1; return [z[ne/2-1], z[2*N + ne/4-1]]; }
+
+function stepAll() {
+  const N = model.m.N, n3 = 3*N;
+  sim.n++; sim.t = sim.n*model.h;
+  for (const s of KINDS) {
+    const S = sim.st[s]; if (S.blown !== null) continue;
+    matvec(model.Kh[s], S.z, S.y, n3); [S.z, S.y] = [S.y, S.z];
+    const E = energy(model.m, S.z);
+    if (E > S.Eprev*(1+1e-12)) S.nUp++;
+    S.Eprev = E;
+    let thmax = 0; for (let i = 2*N; i < n3; i++) thmax = Math.max(thmax, Math.abs(S.z[i]));
+    const [u, th] = probe(S.z, N);
+    S.hist.push([sim.t, u, th, E/sim.E0]);
+    if (S.warn === null && !(thmax <= 10)) S.warn = sim.t;          // same test as in the notebook
+    if (!(thmax <= 1e3) || !isFinite(E)) S.blown = sim.t;            // keep going a bit to see the oscillations
+  }
+  const R = sim.st.ref;
+  for (let j = 0; j < ref.k; j++) { matvec(ref.Kh, R.z, R.y, n3); [R.z, R.y] = [R.y, R.z]; }
+  const [u, th] = probe(R.z, N);
+  R.hist.push([sim.t, u, th, energy(model.m, R.z)/sim.E0]);
+}
+
+function frame(ts) {
+  if (!playing) return;
+  const dt = Math.min(0.1, (ts - lastT)/1000); lastT = ts;
+  acc += P.speed*dt;
+  let guard = 0;
+  while (acc >= model.h && sim.t < TEND - 1e-9 && guard < 400) { stepAll(); acc -= model.h; guard++; }
+  draw();
+  if (sim.t >= TEND - 1e-9) { playing = false; $('play').textContent = 'Play'; return; }
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- drawing
+function prepCanvas(cv) {
+  const r = window.devicePixelRatio || 1, w = cv.clientWidth, h = cv.height/(cv._r || 1);
+  if (!cv._h) cv._h = cv.height;
+  cv.width = Math.round(w*r); cv.height = Math.round(cv._h*r); cv._r = r;
+  const g = cv.getContext('2d'); g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, cv._h);
+  return [g, w, cv._h];
+}
+function tempColor(th) {
+  const a = Math.max(-1, Math.min(1, th*P.scale/TH_MAX));
+  const lerp = (x, y, f) => Math.round(x + (y-x)*f);
+  if (a >= 0) return `rgb(${lerp(245,200,a)},${lerp(245,40,a)},${lerp(245,40,a)})`;
+  return `rgb(${lerp(245,30,-a)},${lerp(245,90,-a)},${lerp(245,200,-a)})`;
+}
+function drawBar(s) {
+  const [g, w, H] = prepCanvas($('bar-'+s));
+  const N = model.m.N, ne = N+1, S = sim.st[s], z = S.z;
+  const pad = 14, X = x => pad + (w-2*pad)*x/L;
+  const u = i => (i === 0 || i === ne) ? 0 : z[i-1];
+  const th = i => (i === 0 || i === ne) ? 0 : z[2*N+i-1];
+  const yb = 22, hb = 26;
+  g.font = '11px system-ui'; g.textAlign = 'left'; g.fillStyle = '#5b6575';
+  g.fillText(`bar: displacement ×${nice(P.scale)}, colour θ = ±${nice(TH_MAX/P.scale)}`, pad, 11);
+  // walls
+  g.fillStyle = '#c9ced6'; g.fillRect(pad-8, yb-8, 6, hb+16); g.fillRect(w-pad+2, yb-8, 6, hb+16);
+  // undeformed outline
+  g.strokeStyle = '#d5d9e0'; g.setLineDash([4,3]); g.strokeRect(X(0), yb, X(L)-X(0), hb); g.setLineDash([]);
+  if (S.blown === null) {
+    for (let e = 0; e < ne; e++) {
+      const x0 = X(e*L/ne + P.scale*u(e)), x1 = X((e+1)*L/ne + P.scale*u(e+1));
+      g.fillStyle = tempColor(0.5*(th(e)+th(e+1))); g.fillRect(Math.min(x0,x1), yb, Math.abs(x1-x0)+0.6, hb);
+    }
+    g.strokeStyle = 'rgba(30,36,48,0.55)'; g.lineWidth = 1;
+    const every = Math.max(1, Math.round(ne/20));
+    for (let i = 0; i <= ne; i += every) { const x = X(i*L/ne + P.scale*u(i)); g.beginPath(); g.moveTo(x, yb); g.lineTo(x, yb+hb); g.stroke(); }
+    g.strokeStyle = '#1d2430'; g.strokeRect(X(0), yb, X(L)-X(0), hb);
+  } else {
+    g.fillStyle = '#fdecea'; g.fillRect(X(0), yb, X(L)-X(0), hb);
+    g.fillStyle = '#c62828'; g.font = '600 13px system-ui'; g.textAlign = 'center';
+    g.fillText(`blew up (θ > 10 at t = ${fmt(S.warn,0)})`, w/2, yb+hb/2+5);
+  }
+  // profiles
+  const y0 = 70, hp = H - y0 - 8, ym = y0 + hp/2;
+  g.strokeStyle = '#e6e9ee'; g.beginPath(); g.moveTo(X(0), ym); g.lineTo(X(L), ym); g.stroke();
+  g.font = '11px system-ui'; g.textAlign = 'left'; g.fillStyle = '#5b6575';
+  g.fillText(`u(x), axis ±${nice(35/P.scale)}`, X(0), y0+2); g.fillStyle = '#c0392b'; g.fillText(`θ(x), axis ±${nice(0.5/P.scale)}`, X(0)+120, y0+2);
+  if (S.blown === null) {
+    const line = (f, sc, col) => { g.strokeStyle = col; g.lineWidth = 1.6; g.beginPath();
+      for (let i = 0; i <= ne; i++) { const yy = ym - Math.max(-1, Math.min(1, f(i)/sc))*hp/2; i ? g.lineTo(X(i*L/ne), yy) : g.moveTo(X(0), yy); } g.stroke(); };
+    line(u, 35/P.scale, COL[s]); line(th, 0.5/P.scale, '#c0392b');
+  }
+  // stats + badge
+  const last = S.hist[S.hist.length-1];
+  const rho = model.rho[s];
+  const stable = rho <= 1.002;          // power-iteration estimate: small tolerance
+  const b = $('badge-'+s);
+  b.className = 'badge ' + (stable ? 'ok' : 'bad');
+  b.textContent = (stable ? 'stable' : 'unstable') + `, ρ ≈ ${isFinite(rho) ? (rho < 10 ? rho.toFixed(3) : rho.toFixed(1)) : '∞'}`;
+  $('stats-'+s).innerHTML =
+    `<div><span>time t</span>${fmt(sim.t,1)}</div>` +
+    `<div><span>energy / initial</span>${S.blown === null && S.warn === null ? fmt(last[3],4) : '—'}</div>` +
+    `<div><span>steps with energy ↑</span>${S.nUp}</div>`;
+}
+function chart(id, idx, ymin, ymax, log) {
+  const [g, w, H] = prepCanvas($(id));
+  const l = 44, r = 18, t = 8, b = 24, W = w-l-r, Hh = H-t-b;
+  const X = x => l + W*x/TEND;
+  const Y = y => { let v = log ? Math.log10(Math.max(y, 1e-12)) : y; const a = log ? Math.log10(ymin) : ymin, c = log ? Math.log10(ymax) : ymax; return t + Hh*(1 - (v-a)/(c-a)); };
+  g.strokeStyle = '#e6e9ee'; g.fillStyle = '#5b6575'; g.font = '11px system-ui'; g.lineWidth = 1;
+  let yt;
+  if (log) {
+    yt = []; for (let p = Math.ceil(Math.log10(ymin)-1e-9); p <= Math.floor(Math.log10(ymax)+1e-9); p++) yt.push(Math.pow(10, p));
+    if (yt.length < 3) yt = [ymin, Math.sqrt(ymin*ymax), ymax];
+  } else yt = [ymin, ymin/2, 0, ymax/2, ymax];
+  g.textAlign = 'right';
+  for (const v of yt) { const yy = Y(v); g.beginPath(); g.moveTo(l, yy); g.lineTo(w-r, yy); g.stroke(); g.fillText(log ? ((v >= 0.01 && v < 1e4) ? nice(v) : v.toExponential(0)) : nice(v), l-5, yy+4); }
+  g.textAlign = 'center';
+  for (let x = 0; x <= TEND; x += 200) { const xx = X(x); g.beginPath(); g.moveTo(xx, t); g.lineTo(xx, t+Hh); g.stroke(); g.fillText(x, xx, H-6); }
+  g.save(); g.beginPath(); g.rect(l, t, W, Hh); g.clip();
+  if (idx === 1 || idx === 2) {          // uncoupled bar
+    const om = 2*Math.PI/200;
+    g.strokeStyle = '#000'; g.setLineDash([2,3]); g.lineWidth = 1; g.beginPath();
+    for (let x = 0; x <= TEND; x += 2) { const v = idx === 1 ? Math.sin(om*x)/om : 0; x ? g.lineTo(X(x), Y(v)) : g.moveTo(X(x), Y(v)); }
+    g.stroke(); g.setLineDash([]);
+  }
+  const series = (S, col, dash, lw) => { g.strokeStyle = col; g.lineWidth = lw; g.setLineDash(dash); g.beginPath();
+    S.hist.forEach((p, i) => { const yy = Y(Math.max(Math.min(p[idx], ymax*1e3), log ? 1e-12 : -ymax*1e3)); i ? g.lineTo(X(p[0]), yy) : g.moveTo(X(p[0]), yy); }); g.stroke(); g.setLineDash([]); };
+  series(sim.st.ref, COL.ref, [5,4], 1.3);
+  for (const s of KINDS) series(sim.st[s], COL[s], [], 1.7);
+  g.restore();
+}
+function draw() {
+  for (const s of KINDS) drawBar(s);
+  const f = P.scale;
+  chart('ch-u', 1, -35/f, 35/f, false);
+  chart('ch-t', 2, -1/f, 1/f, false);
+  chart('ch-e', 3, Math.pow(10, -4/f), Math.pow(10, 1/f), true);     // log axis: zoom around 1
+  document.querySelectorAll('.scl').forEach(e => e.textContent = '(scale ×' + nice(f) + ')');
+}
+
+// ---------------------------------------------------------------- events
+function changed(rebuildNeeded = true) { syncUI(); playing = false; $('play').textContent = 'Play'; if (rebuildNeeded) rebuild(); }
+$('beta').addEventListener('input', e => { P.beta = +e.target.value; syncUI(); });
+$('beta').addEventListener('change', () => changed());
+document.querySelectorAll('#betaSeg button').forEach(b => b.onclick = () => { P.beta = +b.dataset.b; changed(); });
+$('cfl').addEventListener('input', e => { P.cfl = +e.target.value; syncUI(); });
+$('cfl').addEventListener('change', () => changed());
+document.querySelectorAll('#neSeg button').forEach(b => b.onclick = () => { P.ne = +b.dataset.n; changed(); });
+document.querySelectorAll('#lumpSeg button').forEach(b => b.onclick = () => { P.lump = b.dataset.l === '1'; changed(); });
+$('eps').addEventListener('input', e => { P.eps = +e.target.value; syncUI(); });
+$('eps').addEventListener('change', () => changed());
+$('kc').addEventListener('input', e => { P.kbar = +e.target.value; syncUI(); });
+$('kc').addEventListener('change', () => changed());
+document.querySelectorAll('#adiSeg button').forEach(b => b.onclick = () => { P.adiHeat = b.dataset.a; changed(); });
+document.querySelectorAll('#presets button').forEach(b => b.onclick = () => {
+  const p = b.dataset.p;
+  Object.assign(P, { beta:0.5, ne:100, eps:1, kbar:1 });
+  if (p === 'default') Object.assign(P, { cfl:2, lump:false, adiHeat:'same' });
+  if (p === 'paper1') Object.assign(P, { cfl:1, lump:true, adiHeat:'be' });
+  if (p === 'paper3') Object.assign(P, { cfl:3, lump:true, adiHeat:'be' });
+  if (p === 'weak') Object.assign(P, { cfl:2, lump:false, adiHeat:'same', eps:0.05 });
+  changed();
+});
+$('speed').addEventListener('input', e => { P.speed = +e.target.value; $('speedV').textContent = P.speed + ' time units / s'; });
+function setScale(v) {
+  P.scale = Math.max(0.5, Math.min(20, +v));
+  $('scale').value = P.scale; $('scaleV').innerHTML = '<b>×' + nice(P.scale) + '</b>';
+  setSeg('scaleSeg', 's', P.scale);
+  try { localStorage.setItem('cpmBarScale', String(P.scale)); } catch (e) {}
+  if (sim) draw();
+}
+$('scale').addEventListener('input', e => setScale(e.target.value));
+document.querySelectorAll('#scaleSeg button').forEach(b => b.onclick = () => setScale(b.dataset.s));
+$('play').onclick = () => {
+  if (!model) return;
+  if (sim.t >= TEND - 1e-9) reset();
+  playing = !playing; $('play').textContent = playing ? 'Pause' : 'Play';
+  if (playing) { lastT = performance.now(); acc = 0; requestAnimationFrame(frame); }
+};
+$('reset').onclick = () => { playing = false; $('play').textContent = 'Play'; reset(); };
+window.addEventListener('resize', () => { if (sim) draw(); });
+syncUI(); setScale(P.scale); rebuild();
+</script>
+</body>
+</html>
