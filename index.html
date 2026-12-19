@@ -93,8 +93,8 @@
       <button class="btn primary" id="play">Play</button>
       <button class="btn" id="reset">Reset</button>
       <span class="theory" style="margin-left:6px">speed</span>
-      <input type="range" id="speed" min="10" max="300" step="5" value="50" style="width:140px">
-      <span class="theory" id="speedV">50 time units / s</span>
+      <input type="range" id="speed" min="5" max="300" step="5" value="20" style="width:140px">
+      <span class="theory" id="speedV">20 time units / s</span>
       <span class="theory" style="margin-left:16px">scale factor (all plots)</span>
       <div class="seg" id="scaleSeg"><button data-s="0.5">×0.5</button><button data-s="1" class="on">×1</button><button data-s="2">×2</button><button data-s="5">×5</button><button data-s="10">×10</button></div>
       <input type="range" id="scale" min="0.5" max="20" step="0.5" value="1" style="width:110px">
@@ -284,7 +284,7 @@ if (typeof module !== 'undefined') module.exports = { feMatrices, buildKh, matve
 const KINDS = ['mono','iso','adi'];
 const COL = { mono:'#1f77b4', iso:'#ff7f0e', adi:'#2ca02c', ref:'#888' };
 const TEND = 1000, TH_MAX = 0.5;
-const P = { beta:0.5, cfl:2, ne:100, lump:false, eps:1, kbar:1, adiHeat:'same', speed:80, scale:1 };
+const P = { beta:0.5, cfl:2, ne:100, lump:false, eps:1, kbar:1, adiHeat:'same', speed:20, scale:1 };
 try { const sv = parseFloat(localStorage.getItem('cpmBarScale')); if (sv > 0) P.scale = sv; } catch (e) {}   // keep the scale between visits
 const nice = v => Number(Number(v).toPrecision(3));
 let model = null, ref = null, sim = null, playing = false, lastT = 0, acc = 0;
