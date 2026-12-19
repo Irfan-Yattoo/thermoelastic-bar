@@ -32,7 +32,7 @@
   .sub{font-size:12.5px;color:var(--muted);margin:2px 0 8px;min-height:36px}
   .badge{font-size:12px;font-weight:600;padding:2px 8px;border-radius:20px;margin-left:auto}
   .badge.ok{background:#e6f4ea;color:var(--ok)} .badge.bad{background:#fdecea;color:var(--bad)}
-  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;font-size:12.5px;margin-top:6px}
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;font-size:12.5px;margin-top:6px}
   .stats div{background:#f3f5f8;border-radius:6px;padding:4px 6px}
   .stats span{display:block;color:var(--muted);font-size:11px}
   canvas{width:100%;display:block}
@@ -147,6 +147,7 @@
       <li><b>Implicit (β = 1)</b>: everything is stable, even the isothermal split at large CFL, but the vibration is damped much faster than the reference. Stable does not mean accurate.</li>
       <li>Increase the <b>coupling ε</b>: the isothermal limit goes down like 1/√ε, the adiabatic split does not care. With a <b>weak coupling</b> (metals) all three schemes behave the same.</li>
       <li>Watch the energy chart: the monolithic and adiabatic energies only go down. The isothermal split can create energy in some steps.</li>
+      <li><b>ρ and the live growth.</b> The badge ρ belongs to the scheme and the time step, so it stays fixed while the bar moves; it is recomputed as soon as you change β, CFL, elements, ε, K̄ or the matrices. The box <b>growth / step (live)</b> is measured from the running solution (last 10 steps): it stays below 1 for a stable scheme and climbs towards ρ when a scheme blows up.</li>
       <li>Late in the run the vibration is small: use the <b>scale factor</b> (×2 to ×20) to zoom in on every plot at once (bar displacement and colours, profiles and the three charts). It is kept when you change the parameters and when you reload the page.</li>
     </ul>
   </section>
@@ -330,7 +331,7 @@ function reset() {
   const E0 = energy(model.m, z0);
   sim = { t: 0, n: 0, E0, st: {} };
   for (const s of [...KINDS, 'ref']) {
-    sim.st[s] = { z: Float64Array.from(z0), y: new Float64Array(n3), hist: [[0, 0, 0, 1]], blown: null, warn: null, Eprev: E0, nUp: 0 };
+    sim.st[s] = { z: Float64Array.from(z0), y: new Float64Array(n3), hist: [[0, 0, 0, 1]], blown: null, warn: null, Eprev: E0, nUp: 0, Ewin: [E0], growth: null };
   }
   draw();
 }
@@ -346,6 +347,10 @@ function stepAll() {
     const E = energy(model.m, S.z);
     if (E > S.Eprev*(1+1e-12)) S.nUp++;
     S.Eprev = E;
+    // live growth per step, measured on the last 10 steps: (E_n / E_n-m)^(1/2m)
+    S.Ewin.push(E); if (S.Ewin.length > 11) S.Ewin.shift();
+    const m = S.Ewin.length - 1, gr = Math.pow(E/S.Ewin[0], 1/(2*m));
+    if (isFinite(gr)) S.growth = gr;
     let thmax = 0; for (let i = 2*N; i < n3; i++) thmax = Math.max(thmax, Math.abs(S.z[i]));
     const [u, th] = probe(S.z, N);
     S.hist.push([sim.t, u, th, E/sim.E0]);
@@ -427,10 +432,14 @@ function drawBar(s) {
   const b = $('badge-'+s);
   b.className = 'badge ' + (stable ? 'ok' : 'bad');
   b.textContent = (stable ? 'stable' : 'unstable') + `, ρ ≈ ${isFinite(rho) ? (rho < 10 ? rho.toFixed(3) : rho.toFixed(1)) : '∞'}`;
+  b.title = 'Spectral radius of the one-step matrix K_h. It belongs to the scheme and the time step, so it stays the same while the bar moves and is recomputed when you change β, CFL, elements, ε, K̄ or the matrices.';
+  const gr = S.growth, grTxt = gr === null ? '—' : (gr < 10 ? gr.toFixed(4) : gr.toFixed(1));
+  const grCol = gr === null ? 'inherit' : (gr > 1.0005 ? '#c62828' : '#1a7f37');
   $('stats-'+s).innerHTML =
     `<div><span>time t</span>${fmt(sim.t,1)}</div>` +
     `<div><span>energy / initial</span>${S.blown === null && S.warn === null ? fmt(last[3],4) : '—'}</div>` +
-    `<div><span>steps with energy ↑</span>${S.nUp}</div>`;
+    `<div><span>steps with energy ↑</span>${S.nUp}</div>` +
+    `<div title="Measured from the running solution over the last 10 steps: (E_n / E_n-10)^(1/20). Below 1: the solution shrinks; above 1: it grows. For an unstable scheme it climbs towards ρ."><span>growth / step (live)</span><b style="color:${grCol}">${grTxt}</b></div>`;
 }
 function chart(id, idx, ymin, ymax, log) {
   const [g, w, H] = prepCanvas($(id));
